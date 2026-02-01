@@ -1,0 +1,5 @@
+node_modules/
+backend/config/wechat.js
+*.pem
+.env
+.DS_Store

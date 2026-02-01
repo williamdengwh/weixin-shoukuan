@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>微信收款统计系统</title>
+  <style>
+    :root {
+      --bg: #0f0f12;
+      --card: #1a1a1f;
+      --border: #2a2a32;
+      --text: #e8e8ed;
+      --muted: #888;
+      --green: #22c55e;
+      --accent: #3b82f6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 24px;
+      min-height: 100vh;
+    }
+    .container { max-width: 720px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin-bottom: 24px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .card h2 { font-size: 1rem; margin: 0 0 16px; color: var(--muted); }
+    label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 0.875rem; }
+    input, button {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 1rem;
+    }
+    button {
+      background: var(--accent);
+      border: none;
+      cursor: pointer;
+      margin-top: 12px;
+      font-weight: 500;
+    }
+    button:hover { opacity: 0.9; }
+    .qr-wrap {
+      text-align: center;
+      padding: 20px;
+      background: #fff;
+      border-radius: 12px;
+      margin-top: 16px;
+      max-width: 300px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    .qr-wrap img { max-width: 260px; height: auto; }
+    .records table { width: 100%; border-collapse: collapse; }
+    .records th, .records td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+    .records th { color: var(--muted); font-weight: 500; font-size: 0.875rem; }
+    .amount { color: var(--green); font-weight: 500; }
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+    .stat { background: var(--bg); padding: 16px; border-radius: 8px; }
+    .stat .value { font-size: 1.5rem; color: var(--green); }
+    .stat .label { font-size: 0.75rem; color: var(--muted); margin-top: 4px; }
+    .tip { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>微信收款统计系统</h1>
+
+    <div class="card">
+      <h2>微信登录</h2>
+      <p class="tip">在公众号内打开此页面可获取微信登录链接；本地开发可跳过登录直接使用下方功能。</p>
+      <button type="button" id="btnLogin">获取微信登录链接</button>
+      <p id="loginUrl" class="tip" style="word-break: break-all; margin-top: 8px;"></p>
+    </div>
+
+    <div class="card">
+      <h2>生成收款码</h2>
+      <label>金额（元）</label>
+      <input type="number" id="amountYuan" value="0.01" min="0.01" step="0.01" placeholder="0.01">
+      <label>备注（可选）</label>
+      <input type="text" id="payDesc" placeholder="商品描述">
+      <button type="button" id="btnCreate">生成收款二维码</button>
+      <div id="qrBox" class="qr-wrap" style="display: none;">
+        <img id="qrImg" alt="收款码">
+        <p class="tip" style="color: #333; margin-top: 8px;">扫码付款</p>
+      </div>
+      <p id="payTip" class="tip"></p>
+    </div>
+
+    <div class="card">
+      <h2>收款统计</h2>
+      <div class="stats-grid" id="statsBox">
+        <div class="stat"><div class="value" id="statTotal">¥0.00</div><div class="label">总收款</div></div>
+        <div class="stat"><div class="value" id="statCount">0</div><div class="label">笔数</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>收款记录</h2>
+      <p class="tip">时间、付款人(openid)、金额</p>
+      <table class="records">
+        <thead>
+          <tr><th>时间</th><th>付款人</th><th>金额</th></tr>
+        </thead>
+        <tbody id="recordsBody"></tbody>
+      </table>
+      <button type="button" id="btnTestRecord" style="margin-top: 12px; background: var(--border);">添加一条测试记录</button>
+    </div>
+  </div>
+
+  <script>
+    const API = window.location.origin;
+    const $ = (id) => document.getElementById(id);
+
+    $('btnLogin').onclick = async () => {
+      const redirect = encodeURIComponent(window.location.href);
+      const r = await fetch(API + '/api/auth/wechat-url?redirect_uri=' + redirect).then(x => x.json());
+      $('loginUrl').textContent = r.url || r.error || '请先启动后端';
+    };
+
+    $('btnCreate').onclick = async () => {
+      const amountYuan = $('amountYuan').value;
+      const description = $('payDesc').value;
+      const r = await fetch(API + '/api/pay/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amountYuan, description }),
+      }).then(x => x.json());
+      if (r.qrDataUrl) {
+        $('qrImg').src = r.qrDataUrl;
+        $('qrBox').style.display = 'block';
+      }
+      $('payTip').textContent = r.message || (r.codeUrl ? '已生成收款码' : (r.error || ''));
+      loadRecords();
+      loadStats();
+    };
+
+    async function loadRecords() {
+      const r = await fetch(API + '/api/records').then(x => x.json());
+      const list = r.list || [];
+      $('recordsBody').innerHTML = list.length
+        ? list.map((x) => `
+          <tr>
+            <td>${(x.createdAt || x.payTime || '').replace('T', ' ').slice(0, 19)}</td>
+            <td>${(x.payerOpenid || '-').slice(0, 20)}</td>
+            <td class="amount">¥${((x.amountCents || 0) / 100).toFixed(2)}</td>
+          </tr>
+        `).join('')
+        : '<tr><td colspan="3">暂无记录</td></tr>';
+    }
+
+    async function loadStats() {
+      const r = await fetch(API + '/api/records/stats').then(x => x.json());
+      $('statTotal').textContent = '¥' + (r.totalAmountYuan || '0.00');
+      $('statCount').textContent = r.totalCount || 0;
+    }
+
+    $('btnTestRecord').onclick = async () => {
+      await fetch(API + '/api/pay/test-record', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payerOpenid: 'test_user', amountCents: 100 }),
+      });
+      loadRecords();
+      loadStats();
+    };
+
+    loadRecords();
+    loadStats();
+  </script>
+</body>
+</html>
